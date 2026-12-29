@@ -1,0 +1,17 @@
+# Temporary free demonstration, not the production deployment.
+services:
+  - type: web
+    name: discord-assistant-demo
+    runtime: docker
+    plan: free
+    dockerCommand: python -m discord_assistant.render_demo
+    healthCheckPath: /health/ready
+    envVars:
+      - key: BOT_API_KEY
+        generateValue: true
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:////tmp/assistant.db
+      - key: CHAT_MODE
+        value: local

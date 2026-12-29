@@ -1,5 +1,6 @@
 """Chat provider boundary. Local mode never sends messages outside the application."""
 
+import logging
 import re
 from datetime import UTC, datetime
 
@@ -7,6 +8,8 @@ import httpx
 
 from .config import Settings
 from .errors import ServiceError
+
+log = logging.getLogger(__name__)
 
 
 class LocalProvider:
@@ -80,11 +83,32 @@ class LLMProvider:
             if not isinstance(reply, str) or not reply.strip():
                 raise ValueError("empty answer")
             return reply.strip()[:1900]
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            # Never log provider response bodies, request URLs, keys or prompts.
+            log.warning("llm_upstream_http_error", extra={"status": status})
+            message = {
+                400: "The AI provider rejected the request configuration.",
+                401: "The AI provider did not accept its credentials.",
+                403: "The AI provider denied access. Check the key and project permissions.",
+                404: "The configured AI model or endpoint was not found.",
+                429: "The AI provider quota or rate limit was reached. Try again later.",
+            }.get(status, "The configured chat provider is unavailable. Try again later.")
+            raise ServiceError(503, "provider_unavailable", message) from None
+        except httpx.TimeoutException:
+            log.warning("llm_upstream_timeout")
             raise ServiceError(
-                503,
-                "provider_unavailable",
-                "The configured chat provider is unavailable. Try again later.",
+                503, "provider_unavailable", "The AI provider timed out. Try again later."
+            ) from None
+        except httpx.HTTPError:
+            log.warning("llm_upstream_connection_error")
+            raise ServiceError(
+                503, "provider_unavailable", "The AI provider connection failed. Try again later."
+            ) from None
+        except (KeyError, IndexError, TypeError, ValueError):
+            log.warning("llm_upstream_empty_or_invalid_response")
+            raise ServiceError(
+                503, "provider_unavailable", "The AI provider returned no usable answer."
             ) from None
 
     async def close(self):

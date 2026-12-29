@@ -13,5 +13,4 @@ services:
         sync: false
       - key: DATABASE_URL
         value: sqlite+aiosqlite:////tmp/assistant.db
-      - key: CHAT_MODE
-        value: local
+      # CHAT_MODE defaults to local in Python; leave it out to preserve dashboard overrides.

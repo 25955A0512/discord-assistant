@@ -39,3 +39,32 @@ async def test_backend_transport_handles_failure():
         await client.request("POST", "/chat", {})
     assert exc.value.status == 429
     await client.close()
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [(400, "rejected"), (401, "credentials"), (403, "denied"), (404, "not found"), (429, "quota")],
+)
+async def test_provider_reports_safe_http_status(status, message, caplog):
+    settings = Settings(
+        bot_api_key=KEY,
+        chat_mode="llm",
+        llm_base_url="https://example.test/v1",
+        llm_api_key="dummy-secret",
+        llm_model="test-model",
+    )
+
+    async def handler(request):
+        return httpx.Response(status, json={"error": {"message": "private provider details"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = LLMProvider(settings, client)
+        with pytest.raises(ServiceError) as exc:
+            await provider.answer("private prompt", [])
+    assert exc.value.status == 503
+    assert message in exc.value.message
+    record = next(r for r in caplog.records if r.message == "llm_upstream_http_error")
+    assert record.status == status
+    assert "private provider details" not in caplog.text
+    assert "private prompt" not in caplog.text
+    assert "dummy-secret" not in caplog.text
